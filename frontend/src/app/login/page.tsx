@@ -121,7 +121,10 @@ export default function Login() {
                                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                             />
                             <div className="flex justify-end mt-2">
-                                <Link href="/forgot-password" className="text-xs font-mono font-semibold text-[#7342E2] hover:underline">
+                                <Link
+                                    href={formData.email.trim() ? `/forgot-password?email=${encodeURIComponent(formData.email.trim())}` : '/forgot-password'}
+                                    className="text-xs font-mono font-semibold text-[#7342E2] hover:underline"
+                                >
                                     Forgot Master Password?
                                 </Link>
                             </div>

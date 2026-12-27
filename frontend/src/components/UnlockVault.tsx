@@ -18,6 +18,7 @@ export const UnlockVault: React.FC = () => {
     const [error, setError] = useState<string | null>(null);
     const [isUnlocking, setIsUnlocking] = useState(false);
     const [serverUser, setServerUser] = useState<{
+        email?: string;
         vaultSalt?: string;
         encryptedVaultKey?: string;
         vaultKeyIv?: string;
@@ -151,9 +152,15 @@ export const UnlockVault: React.FC = () => {
                         </form>
 
                         <div className="pt-4 border-t border-[#192837]/10 relative z-10 font-mono space-y-2">
-                            <Link href="/forgot-password" className="inline-block text-xs font-semibold text-[#7342E2] hover:underline">
+                            <Link
+                                href={serverUser?.email ? `/forgot-password?email=${encodeURIComponent(serverUser.email)}` : '/forgot-password'}
+                                className="inline-block text-xs font-semibold text-[#7342E2] hover:underline"
+                            >
                                 Forgot Master Password?
                             </Link>
+                            <p className="text-[10px] text-[#192837]/55 tracking-wide">
+                                Recovery Kit &bull; Password Hint &bull; Email OTP Reset
+                            </p>
                             <p className="text-[10px] text-[#192837]/60 uppercase tracking-widest leading-relaxed font-semibold">
                                 Zero Knowledge Security<br />
                                 <span className="text-[#7342E2]">Decryption runs 100% locally</span>

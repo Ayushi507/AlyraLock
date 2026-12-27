@@ -73,14 +73,17 @@ export const changePasswordSchema = z.object({
 
 export const requestOtpSchema = z.object({
     body: z.object({
-        email: z.string().email('Invalid email address')
+        email: z.string().trim().email('Invalid email address')
     })
 });
 
 export const resetAccountWithOtpSchema = z.object({
     body: z.object({
-        email: z.string().email('Invalid email address'),
+        email: z.string().trim().email('Invalid email address'),
         otp: z.string().regex(/^\d{6}$/, 'Verification code must be 6 digits'),
+        confirmReset: z.literal('RESET MY VAULT', {
+            message: 'Please type "RESET MY VAULT" to confirm resetting your vault.'
+        }),
         newAuthHash: z.string().min(8, 'New auth hash is required'),
         newVaultSalt: z.string().min(1, 'New vault salt is required'),
         recoveryAuthHash: z.string().min(8).max(256).optional(),

@@ -33,7 +33,17 @@ const router = express.Router();
 const recoveryLimiter = rateLimit({
     max: 15,
     windowMs: 15 * 60 * 1000,
+    standardHeaders: true,
+    legacyHeaders: false,
     message: { success: false, message: 'Too many recovery attempts. Please try again in 15 minutes.' }
+});
+
+const otpSendLimiter = rateLimit({
+    max: 5,
+    windowMs: 15 * 60 * 1000,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, message: 'Too many email requests. Please wait 15 minutes before trying again.' }
 });
 
 router.get('/salt/:email', getSalt);  // Public — needed before login to derive authHash
@@ -41,9 +51,9 @@ router.get('/recovery-bundle/:email', recoveryLimiter, getRecoveryBundle);
 router.post('/signup', validate(signupSchema), signup);
 router.post('/login', validate(loginSchema), login);
 router.post('/reset-password', recoveryLimiter, validate(resetPasswordSchema), resetPasswordWithKey);
-router.post('/request-reset-otp', recoveryLimiter, validate(requestOtpSchema), requestResetOtp);
+router.post('/request-reset-otp', otpSendLimiter, validate(requestOtpSchema), requestResetOtp);
 router.post('/reset-account', recoveryLimiter, validate(resetAccountWithOtpSchema), resetAccount);
-router.post('/send-hint', recoveryLimiter, validate(requestOtpSchema), sendPasswordHint);
+router.post('/send-hint', otpSendLimiter, validate(requestOtpSchema), sendPasswordHint);
 router.post('/setup-recovery', protect, validate(setupRecoverySchema), setupRecovery);
 router.post('/change-password', protect, validate(changePasswordSchema), changePassword);
 router.delete('/purge-all-data', purgeAllData);

@@ -84,6 +84,14 @@ const userSchema = new mongoose.Schema({
         type: Number,
         default: 0,
         select: false
+    },
+    resetOtpLastSentAt: {
+        type: Date,
+        select: false
+    },
+    hintLastSentAt: {
+        type: Date,
+        select: false
     }
 }, { timestamps: true });
 

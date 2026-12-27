@@ -28,6 +28,7 @@ process.on('unhandledRejection', (err: any) => {
 connectDB();
 
 const app = express();
+app.set('trust proxy', 1); // Respect proxy X-Forwarded-For for accurate rate limiting behind Render/reverse proxy
 
 // 1. GLOBAL MIDDLEWARES
 const allowedOrigins = [

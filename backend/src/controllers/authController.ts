@@ -10,6 +10,7 @@ import bcrypt from 'bcryptjs';
 
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
+const EMAIL_COOLDOWN_MS = 60 * 1000; // 60 seconds per-email anti-spam cooldown
 
 const buildSafeUser = (user: any) => ({
     _id: user._id,
@@ -425,6 +426,7 @@ export const resetPasswordWithKey = async (req: Request, res: Response, next: Ne
         user.resetOtpHash = undefined;
         user.resetOtpExpires = undefined;
         user.resetOtpAttempts = 0;
+        user.resetOtpLastSentAt = undefined;
 
         await user.save();
 
@@ -444,27 +446,50 @@ export const requestResetOtp = async (req: Request, res: Response, next: NextFun
         const email = String(req.body.email || '').toLowerCase().trim();
         if (!email) return next(new AppError('Email is required', 400));
 
-        const user = await User.findOne({ email }).select('+resetOtpHash +resetOtpExpires +resetOtpAttempts');
+        const user = await User.findOne({ email }).select('+resetOtpHash +resetOtpExpires +resetOtpAttempts +resetOtpLastSentAt');
 
         // Always return generic message to avoid user enumeration
         if (!user) {
             return res.status(200).json({
                 success: true,
+                retryAfterSec: Math.ceil(EMAIL_COOLDOWN_MS / 1000),
                 message: 'If an account exists for this email, a 6-digit verification code has been sent.'
             });
         }
+
+        // Per-email 60s cooldown prevents inbox flooding
+        if (user.resetOtpLastSentAt) {
+            const elapsed = Date.now() - user.resetOtpLastSentAt.getTime();
+            if (elapsed < EMAIL_COOLDOWN_MS) {
+                const retryAfterSec = Math.ceil((EMAIL_COOLDOWN_MS - elapsed) / 1000);
+                res.setHeader('Retry-After', String(retryAfterSec));
+                return res.status(429).json({
+                    success: false,
+                    retryAfterSec,
+                    message: `Please wait ${retryAfterSec}s before requesting another verification code.`
+                });
+            }
+        }
+
+        const prevOtpHash = user.resetOtpHash;
+        const prevOtpExpires = user.resetOtpExpires;
+        const prevOtpAttempts = user.resetOtpAttempts;
+        const prevLastSentAt = user.resetOtpLastSentAt;
 
         const otp = crypto.randomInt(100000, 1000000).toString();
         user.resetOtpHash = await bcrypt.hash(otp, 10);
         user.resetOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
         user.resetOtpAttempts = 0;
+        user.resetOtpLastSentAt = new Date();
         await user.save({ validateBeforeSave: false });
 
         const mailResult = await sendResetOtpEmail(email, otp);
         if (!mailResult.sent) {
-            // Clear OTP if delivery failed so it isn't dangling
-            user.resetOtpHash = undefined;
-            user.resetOtpExpires = undefined;
+            // Roll back cleanly if delivery failed
+            user.resetOtpHash = prevOtpHash;
+            user.resetOtpExpires = prevOtpExpires;
+            user.resetOtpAttempts = prevOtpAttempts || 0;
+            user.resetOtpLastSentAt = prevLastSentAt;
             await user.save({ validateBeforeSave: false });
             return next(new AppError(mailResult.error || 'Could not send verification email.', 503));
         }
@@ -472,9 +497,10 @@ export const requestResetOtp = async (req: Request, res: Response, next: NextFun
         res.status(200).json({
             success: true,
             devFallback: Boolean(mailResult.devFallback),
+            retryAfterSec: Math.ceil(EMAIL_COOLDOWN_MS / 1000),
             message: mailResult.devFallback
                 ? 'Development mode: 6-digit verification code logged in backend server console.'
-                : 'A 6-digit verification code has been sent to your email address.'
+                : 'If an account exists for this email, a 6-digit verification code has been sent.'
         });
     } catch (err) {
         next(err);
@@ -567,6 +593,7 @@ export const resetAccount = async (req: Request, res: Response, next: NextFuncti
         user.resetOtpHash = undefined;
         user.resetOtpExpires = undefined;
         user.resetOtpAttempts = 0;
+        user.resetOtpLastSentAt = undefined;
 
         await user.save();
 
@@ -586,15 +613,31 @@ export const sendPasswordHint = async (req: Request, res: Response, next: NextFu
         const email = String(req.body.email || '').toLowerCase().trim();
         if (!email) return next(new AppError('Email is required', 400));
 
-        const user = await User.findOne({ email }).select('+passwordHint');
+        const user = await User.findOne({ email }).select('+passwordHint +hintLastSentAt');
         if (user && user.passwordHint) {
+            if (user.hintLastSentAt) {
+                const elapsed = Date.now() - user.hintLastSentAt.getTime();
+                if (elapsed < EMAIL_COOLDOWN_MS) {
+                    const retryAfterSec = Math.ceil((EMAIL_COOLDOWN_MS - elapsed) / 1000);
+                    res.setHeader('Retry-After', String(retryAfterSec));
+                    return res.status(429).json({
+                        success: false,
+                        retryAfterSec,
+                        message: `Please wait ${retryAfterSec}s before requesting another password hint.`
+                    });
+                }
+            }
+
             const mailResult = await sendPasswordHintEmail(email, user.passwordHint);
             if (!mailResult.sent) {
                 return next(new AppError(mailResult.error || 'Could not send password hint email.', 503));
             }
+            user.hintLastSentAt = new Date();
+            await user.save({ validateBeforeSave: false });
             return res.status(200).json({
                 success: true,
                 devFallback: Boolean(mailResult.devFallback),
+                retryAfterSec: Math.ceil(EMAIL_COOLDOWN_MS / 1000),
                 message: mailResult.devFallback
                     ? 'Development mode: password hint logged in backend server console.'
                     : 'If a hint is configured for this account, it has been sent to your email.'
@@ -603,6 +646,7 @@ export const sendPasswordHint = async (req: Request, res: Response, next: NextFu
 
         res.status(200).json({
             success: true,
+            retryAfterSec: Math.ceil(EMAIL_COOLDOWN_MS / 1000),
             message: 'If a hint is configured for this account, it has been sent to your email.'
         });
     } catch (err) {
